@@ -1,4 +1,4 @@
-"""Enregistre le projet dans projet.json, sur la branche « donnees » du dépôt GitHub privé.
+"""Enregistre le projet dans projet.json, sur la branche « donnees » du dépôt GitHub.
 
 Une branche à part évite que l'application redémarre à chaque enregistrement.
 """
@@ -32,11 +32,12 @@ def _lire(entetes: dict) -> tuple[dict | None, str | None]:
 def charger() -> tuple[dict | None, str | None, str]:
     """(projet, sha, message d'erreur)"""
     entetes = _entetes()
-    if not entetes:
-        return None, None, ""
     try:
-        return *_lire(entetes), ""
+        # Sans jeton, la lecture marche quand même si le dépôt est public
+        return *_lire(entetes or {"Accept": "application/vnd.github+json"}), ""
     except Exception as e:
+        if not entetes:
+            return None, None, ""
         return None, None, f"Tes données enregistrées n'ont pas pu être lues ({e.__class__.__name__}). Recharge la page avant de modifier."
 
 
@@ -61,11 +62,6 @@ def enregistrer(projet: dict, sha: str | None) -> tuple[str | None, str]:
     if sha:
         corps["sha"] = sha
     try:
-        depot = requests.get(URL, headers=entetes, timeout=10)
-        depot.raise_for_status()
-        if not depot.json().get("private"):
-            return None, ("Rien n'a été enregistré : ton dépôt GitHub est public, tout le monde verrait tes chiffres. "
-                          "Repasse-le en privé (GitHub → Settings → General → Change visibility), puis réessaie.")
         if not sha:
             _creer_branche(entetes)
         r = requests.put(f"{URL}/contents/projet.json", headers=entetes, json=corps, timeout=10)

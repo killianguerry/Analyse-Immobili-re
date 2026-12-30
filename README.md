@@ -24,8 +24,8 @@ Sur Streamlit Cloud : choisir ce dépôt et `app.py`. En local : `pip install -r
    [github]
    token = "github_pat_..."
    ```
-Le bouton « Enregistrer mes changements » écrit alors `projet.json` sur la branche `donnees` de ce dépôt privé.
-Le dépôt doit être privé : s'il est public, l'application refuse d'enregistrer. Le jeton ne se met jamais dans le code. L'application doit rester privée (Settings → Sharing) : elle affiche tes données.
+Le bouton « Enregistrer » écrit alors `projet.json` sur la branche `donnees` de ce dépôt.
+Si le dépôt est public, ce fichier l'est aussi. Le jeton ne se met jamais dans le code. Toute personne qui a l'adresse de l'application voit ces chiffres et peut les modifier, sauf si elle est privée (Settings → Sharing).
 
 ## À savoir
 

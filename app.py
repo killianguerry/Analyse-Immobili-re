@@ -93,6 +93,15 @@ html, body, .stApp, [data-testid="stMarkdownContainer"], button, input {{font-fa
 .barre {{display: flex; gap: 2px; height: 44px; margin: 6px 0 10px;}}
 .legende {{display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 6px;}}
 .legende span::before {{content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; background: var(--c);}}
+.legende .nu::before {{display: none;}}
+.curseur {{display: grid; grid-template-columns: 1fr auto; font-size: 14px; cursor: pointer;}}
+.curseur b {{font-weight: 600; color: {MARINE}; font-variant-numeric: tabular-nums;}}
+.curseur input {{grid-column: 1 / -1; width: 100%; height: 44px; margin: 0; background: transparent; appearance: none; -webkit-appearance: none; cursor: grab; touch-action: pan-y;}}
+.curseur input::-webkit-slider-runnable-track {{height: 4px; border-radius: 2px; background: linear-gradient(to right, {MARINE} var(--rempli, 0%), {FILET} var(--rempli, 0%));}}
+.curseur input::-moz-range-track {{height: 4px; border-radius: 2px; background: linear-gradient(to right, {MARINE} var(--rempli, 0%), {FILET} var(--rempli, 0%));}}
+.curseur input::-webkit-slider-thumb {{-webkit-appearance: none; width: 24px; height: 24px; margin-top: -10px; border-radius: 50%; background: {MARINE}; border: none;}}
+.curseur input::-moz-range-thumb {{width: 24px; height: 24px; border-radius: 50%; background: {MARINE}; border: none;}}
+.curseur input:focus-visible {{outline: 2px solid {OR}; outline-offset: 2px; border-radius: 6px;}}
 .point {{display: flex; gap: 12px; padding: 9px 0; border-bottom: 1px solid {FILET}; font-size: 14.5px;}}
 .point > span {{font-size: 17px; width: 16px; text-align: center;}}
 .st-key-entete {{flex-wrap: nowrap;}}
@@ -367,23 +376,63 @@ def points_du_dossier() -> list[tuple[str, str, str]]:
     ]
 
 
-def onglet_capacite() -> None:
-    html(f'<div class="petit" style="margin-top:14px">{je} acheter jusqu\'à</div><div class="gros">{environ(budget["prix"])}</div>'
-         f'<div class="cases"><div><span>Prêt</span><b>{environ(budget["emprunt"])}</b></div>'
-         f'<div><span>Par mois</span><b>{euros(budget["mensualite"])}</b></div>'
-         f'<div><span>Pour vivre</span><b>{euros(reste)}</b></div></div>')
-    st.slider("Mon salaire net (€ par mois)", min(1_500, E.revenus), max(4_000, E.revenus), step=50, key="revenus")
-    if a_deux:
-        seul = C.prix_max(avec_apport(profil_seul, E.mode_apport, dispo_seul))
-        st.markdown(f"Seul, je pourrais acheter jusqu'à **{environ(seul['prix'])}**.")
+# Streamlit ne recalcule qu'au lâcher d'un curseur. Ici, Python prépare le résultat de chaque salaire et le navigateur
+# affiche le bon pendant le glissement ; au lâcher, le salaire choisi revient à Python pour le reste de la page.
+bloc_capacite = st.components.v2.component("bloc_capacite", isolate_styles=False, html=f"""
+<div class="petit" style="margin-top:14px" data-v="titre"></div><div class="gros" data-v="prix" aria-live="polite"></div>
+<div class="cases"><div><span>Prêt</span><b data-v="pret"></b></div><div><span>Par mois</span><b data-v="mensualite"></b></div>
+<div><span>Pour vivre</span><b data-v="reste"></b></div></div>
+<label class="curseur"><span>Mon salaire net</span><b data-v="salaire"></b><input type="range" step="50"></label>
+<p data-v="seul" style="margin:8px 0 0"></p>
+<div class="section"><i>I.</i><b>D'où vient l'argent</b></div>
+<div class="barre"><div data-barre style="background:{OR}"></div><div style="flex:1;background:{MARINE}"></div></div>
+<div class="legende"><span style="--c:{OR}">Apport <span data-v="apport" class="nu"></span></span>
+<span style="--c:{MARINE}">Prêt <span data-v="pret2" class="nu"></span></span></div>
+""", js="""
+export default function ({ data, parentElement, setTriggerValue }) {
+  const curseur = parentElement.querySelector('input');
+  const barre = parentElement.querySelector('[data-barre]');
+  const afficher = (salaire) => {
+    const ligne = data.lignes[salaire];
+    if (!ligne) return;
+    parentElement.querySelectorAll('[data-v]').forEach((e) => { e.textContent = ligne[e.dataset.v] ?? ''; });
+    barre.style.width = ligne.part + '%';
+    barre.style.display = ligne.part ? 'block' : 'none';
+    const rempli = (curseur.value - curseur.min) / (curseur.max - curseur.min) * 100;
+    curseur.style.setProperty('--rempli', rempli + '%');
+  };
+  curseur.min = data.min;
+  curseur.max = data.max;
+  curseur.value = data.salaire;
+  afficher(data.salaire);
+  curseur.oninput = () => afficher(curseur.value);
+  curseur.onchange = () => setTriggerValue('salaire', Number(curseur.value));
+}
+""")
 
-    section("I", "D'où vient l'argent")
-    total = apport + budget["emprunt"]
-    part = apport / total * 100 if total else 0
-    html('<div class="barre">' + (f'<div style="width:{part:.1f}%;background:{OR}"></div>' if part else "")
-         + f'<div style="flex:1;background:{MARINE}"></div></div>'
-         f'<div class="legende"><span style="--c:{OR}">Apport {environ(apport)}</span>'
-         f'<span style="--c:{MARINE}">Prêt {environ(budget["emprunt"])}</span></div>')
+
+def ligne_capacite(salaire: float) -> dict:
+    """Ce qu'affiche le haut de l'onglet pour un salaire donné."""
+    seul = avec_apport(dict(profil_seul, revenus=profil_seul["revenus"] - E.revenus + salaire), E.mode_apport, dispo_seul)
+    p = avec_apport(dict(profil, revenus=profil["revenus"] - E.revenus + salaire), E.mode_apport, dispo)
+    m = C.prix_max(p)
+    total = p["apport"] + m["emprunt"]
+    return {"titre": f"{je} acheter jusqu'à", "prix": environ(m["prix"]), "pret": environ(m["emprunt"]), "pret2": environ(m["emprunt"]),
+            "mensualite": euros(m["mensualite"]), "reste": euros(p["revenus"] - p["credits"] - m["mensualite"]),
+            "salaire": euros(salaire), "apport": environ(p["apport"]), "part": round(p["apport"] / total * 100, 1) if total else 0,
+            "seul": f"Seul, je pourrais acheter jusqu'à {environ(C.prix_max(seul)['prix'])}." if a_deux else ""}
+
+
+def salaire_choisi() -> None:
+    if E.curseur.salaire:
+        E.revenus = int(E.curseur.salaire)
+
+
+def onglet_capacite() -> None:
+    bas, haut = min(1_500, E.revenus // 50 * 50), max(4_000, -(-E.revenus // 50) * 50)
+    bloc_capacite(key="curseur", on_salaire_change=salaire_choisi,
+                  data={"min": bas, "max": haut, "salaire": E.revenus,
+                        "lignes": {str(x): ligne_capacite(x) for x in {*range(bas, haut + 1, 50), E.revenus}}})
     st.segmented_control("Mon apport", MODES_APPORT, key="mode_apport", required=True, label_visibility="collapsed", width="stretch")
     st.caption({"Sans apport": "Le prêt paie tout, frais compris.",
                 "Les frais": "L'apport paie le notaire et la garantie, le prêt paie le logement.",
@@ -663,4 +712,4 @@ if E.erreur:
 
 st.divider()
 st.caption("Estimations pour préparer le projet, pas une offre de prêt. Barèmes vérifiés le 30 décembre 2026."
-           + ("" if S.possible() else " Rien n'est enregistré : il manque le jeton GitHub (voir le README)."))
+           + ("" if S.possible() else " Tes changements ne sont pas enregistrés : il manque le jeton GitHub (voir le README)."))
