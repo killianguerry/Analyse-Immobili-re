@@ -22,7 +22,7 @@ FRAIS_DOSSIER = 1_000
 
 # --- Prêt à taux zéro (PTZ). Listes : foyer de 1, 2, 3, 4, 5 personnes ---
 ZONES = ["A bis / A", "B1", "B2", "C"]
-TYPES = ["Ancien", "Appartement neuf", "Maison neuve"]
+TYPES = ["Appartement ancien", "Maison ancienne", "Appartement neuf", "Maison neuve"]
 COEF_FOYER = [1, 1.5, 1.8, 2.1, 2.4]
 PTZ_TRANCHES = {             # revenu / coefficient : haut des tranches 1 à 4 (tranche 4 = plafond)
     "A bis / A": [25_000, 31_000, 37_000, 49_000],

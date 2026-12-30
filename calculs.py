@@ -2,6 +2,10 @@
 import regles as R
 
 
+def est_ancien(bien: dict) -> bool:
+    return "ancien" in bien["type"]
+
+
 def mensualite(capital: float, taux: float, annees: int) -> float:
     """Mensualité hors assurance. taux en % par an."""
     if capital <= 0:
@@ -30,7 +34,7 @@ def ptz(bien: dict, profil: dict) -> dict:
     note = ""
     if not profil["primo"]:
         return non("réservé aux primo-accédants")
-    if bien["type"] == "Ancien":
+    if est_ancien(bien):
         if cout <= 0 or bien["travaux"] / cout < R.PTZ_PART_TRAVAUX:
             mini = bien["prix"] * R.PTZ_PART_TRAVAUX / (1 - R.PTZ_PART_TRAVAUX)
             return non("dans l'ancien, il faut au moins " + f"{mini:,.0f}".replace(",", "\u202f") + " € de travaux")
@@ -52,7 +56,7 @@ def ptz(bien: dict, profil: dict) -> dict:
 
 def financer(bien: dict, profil: dict) -> dict:
     """Plan de financement complet d'un bien."""
-    notaire = frais_notaire(bien["prix"], bien["type"] != "Ancien")
+    notaire = frais_notaire(bien["prix"], not est_ancien(bien))
     hors_pret = bien["prix"] + bien["travaux"] + notaire
     besoin = hors_pret - profil["apport"]
     emprunt = (besoin + R.FRAIS_DOSSIER) / (1 - R.GARANTIE) if besoin > 0 else 0.0

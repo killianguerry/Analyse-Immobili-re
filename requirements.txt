@@ -1,3 +1,4 @@
-streamlit>=1.50
-plotly
+streamlit>=1.69
+plotly>=6
 pandas
+requests

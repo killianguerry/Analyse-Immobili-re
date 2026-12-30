@@ -3,7 +3,7 @@ import calculs as C
 
 PROFIL = dict(foyer=1, revenus=2500, credits=0, rfr=24000, primo=True, moins_35=True, apport=25000,
               taux=3.8, duree=25, assurance=0.2)
-BIEN = dict(zone="B2", type="Ancien", prix=120000, travaux=0, taxe_fonciere=900, charges=60)
+BIEN = dict(zone="B2", type="Appartement ancien", prix=120000, travaux=0, taxe_fonciere=900, charges=60)
 
 
 def proche(a, b, tol):
