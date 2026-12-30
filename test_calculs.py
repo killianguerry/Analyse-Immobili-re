@@ -30,4 +30,11 @@ proche(C.acheter_ou_louer(BIEN, PROFIL, h)[-1]["acheter"], BIEN["prix"], 1)
 # Avec un PTZ lissé aussi, les deux prêts sont soldés à la fin
 for revenu in (10000, 24000, 30000):
     proche(C.acheter_ou_louer(renove, {**PROFIL, "rfr": revenu}, h)[-1]["acheter"], 110000, 1)
+# « Les frais seulement » : le prix du bien est alors égal au prêt
+seul = C.prix_max({**PROFIL, "apport": 0})["emprunt"]
+proche(C.prix_max({**PROFIL, "apport": C.frais_achat(seul)})["prix"], seul, 1)
+# Rester investi : perdant sous l'équilibre, gagnant au-dessus
+e = C.rendement_equilibre(PROFIL)
+assert C.rester_investi(1000, PROFIL, e - 0.5) < 0 < C.rester_investi(1000, PROFIL, e + 0.5)
+assert C.net_impot(100, 120, 0.3) == 100
 print("Tous les calculs sont bons.")

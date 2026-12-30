@@ -1,5 +1,6 @@
 """Mon futur chez-moi : préparer l'achat de ma résidence principale, de l'apport jusqu'aux clés."""
 import json
+from datetime import date
 from html import escape
 
 import pandas as pd
@@ -16,11 +17,24 @@ BLEU, ORANGE, VERT, AMBRE, ROUGE = "#2F6DB0", "#C4672A", "#2E6B45", "#8A5A00", "
 
 # Valeurs d'exemple : à remplacer dans l'application, jamais ici (rien de personnel dans le code)
 DEFAUTS = dict(
-    achat="Seul", sur=6_000, bourse=8_000, v_sur=250, v_bourse=150, annees=3, precaution=4_000, r_sur=1.5, r_bourse=6.0,
-    chute=30, choix="Prudent", revenus=2_500, credits=0, rfr=25_000, foyer=1, primo=True, moins_35=True,
+    achat="Seul", revenus=2_500, primes=0, part_primes="0 %", credits=0, anciennete=3, debut_cdi=date(2026, 9, 1),
+    date_achat=date(2029, 9, 1), rfr=25_000, foyer=1, primo=True, moins_35=True,
+    livret_val=6_000, livret_mois=100, livret_ok=False, pea_val=8_000, pea_verse=7_000, pea_mois=100, pea_ok=True,
+    pea_ouvert=date(2024, 1, 1), cto_val=2_000, cto_verse=2_000, cto_mois=50, cto_ok=True,
+    crypto_val=0, crypto_verse=0, crypto_mois=0, crypto_ok=False, salariale_val=3_000, salariale_verse=2_500,
+    salariale_mois=0, salariale_ok=True, r_sur=1.5, r_bourse=6.0, chute=30, choix="Prudent", mode_apport="Les frais",
     revenus2=2_200, credits2=0, rfr2=22_000, apport2=10_000, duree=25, taux=R.TAUX_MOYENS[25], assurance=0.15,
     ville="La Rochelle", rayon=10, type_carte="Appartement", pieces="Toutes", loyer=750, placement=5.0, hausse_prix=1.5,
     hausse_loyer=1.5, inflation=2.0, entretien=0.7, frais_vente=5.0, travaux_recup=70, etapes=[])
+# (clé, nom, impôt sur les gains, aide). L'impôt du PEA dépend de son âge le jour de l'achat.
+COMPTES = [("livret", "Livrets", 0, "Livret A, LDDS, LEP, PEL…"),
+           ("pea", "PEA", None, "Avant 5 ans, un retrait ferme le plan."),
+           ("cto", "Compte-titres", R.IMPOT_PLEIN, "Actions, ETF, or, espèces du compte."),
+           ("crypto", "Crypto", R.IMPOT_PLEIN, ""),
+           ("salariale", "Épargne salariale", R.IMPOT_PEA,
+            "PEE, PER collectif : déblocable pour acheter sa résidence principale, à confirmer avec le gestionnaire. "
+            "Versé : tes versements et ceux de l'employeur.")]
+MODES_APPORT = ["Aucun", "Les frais", "Le maximum"]
 BLEUS = [[0, "#CFE0F3"], [0.5, "#5E93CC"], [1, "#0F3D73"]]
 BIENS_EXEMPLE = [
     dict(nom="T2 ancien", zone="B1", type="Appartement ancien", prix=160_000, travaux=0, surface=42, taxe_fonciere=1_000, charges=90),
@@ -31,7 +45,8 @@ ETAPES = {
     "Dès maintenant": ["Fixer mon critère n° 1 : la ville, la surface ou le prix",
                        "Mettre l'apport nécessaire à l'abri au fil du temps",
                        "Garder une épargne de précaution, à part de l'apport"],
-    "1 an avant": ["Avoir un revenu stable : les banques préfèrent un CDI, période d'essai terminée",
+    "1 an avant": ["Avoir l'accord écrit de mon employeur : contrat, ancienneté, salaire",
+                   "Avoir un revenu stable : les banques préfèrent un CDI, période d'essai terminée",
                    "Solder ou éviter les crédits à la consommation",
                    "Trois derniers relevés de compte sans découvert"],
     "6 mois avant": ["Voir ma banque et un courtier pour une simulation écrite",
@@ -53,6 +68,11 @@ st.markdown(f"""<style>
 .stApp {{background: {PAPIER}; color: {ENCRE};}}
 [data-testid="stHeader"] {{background: transparent;}}
 .block-container {{padding-top: 3.5rem; max-width: 760px;}}
+.bandeau {{display: flex; justify-content: space-between; gap: 8px; padding: 12px 14px; margin-bottom: 6px; background: #1F3A5F; border-radius: 8px;}}
+.bandeau span {{display: block; font-size: 12.5px; color: #C9D5E6;}}
+.bandeau b {{font-size: 18px; font-weight: 600; color: #FFFFFF; white-space: nowrap; font-variant-numeric: tabular-nums;}}
+.point {{display: flex; gap: 12px; padding: 9px 0; border-bottom: 1px solid {FILET}; font-size: 14.5px;}}
+.point > span {{font-size: 17px; width: 16px; text-align: center;}}
 .gros {{font-family: Newsreader, Georgia, serif; font-size: 40px; line-height: 1.1; font-weight: 500;}}
 .petit {{color: {GRIS}; font-size: 14px;}}
 .stApp table.t {{width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; margin: 4px 0 14px;}}
@@ -66,6 +86,11 @@ st.markdown(f"""<style>
 
 def euros(x: float) -> str:
     return f"{x:,.0f}".replace(",", "\u202f").replace("-", "−") + "\u00a0€"
+
+
+def environ(x: float) -> str:
+    """Arrondi au millier : une capacité d'emprunt n'est pas connue à l'euro près."""
+    return euros(round(x, -3))
 
 
 def pct(x: float) -> str:
@@ -107,7 +132,9 @@ def courbes(x: list, series: list, titre_x: str) -> None:
 
 def etat() -> dict:
     """Tout ce qui est enregistré : les réponses et les biens."""
-    return {"reponses": {k: st.session_state[k] for k in DEFAUTS}, "biens": st.session_state.biens}
+    def simple(v):
+        return v.isoformat() if isinstance(v, date) else v
+    return {"reponses": {k: simple(st.session_state[k]) for k in DEFAUTS}, "biens": st.session_state.biens}
 
 
 def copie(x):
@@ -117,8 +144,11 @@ def copie(x):
 if "biens" not in st.session_state:
     projet, st.session_state.sha, st.session_state.erreur = S.charger()
     projet = projet or {}
-    st.session_state.update({k: v for k, v in projet.get("reponses", {}).items() if k in DEFAUTS})
+    st.session_state.update({k: date.fromisoformat(v) if isinstance(DEFAUTS[k], date) else v
+                             for k, v in projet.get("reponses", {}).items() if k in DEFAUTS})
     st.session_state.biens = projet.get("biens") or [dict(b, id=i) for i, b in enumerate(BIENS_EXEMPLE)]
+    for b in st.session_state.biens:
+        b.setdefault("lien", "")
 for cle, valeur in DEFAUTS.items():          # garde aussi les réponses des champs masqués
     st.session_state[cle] = st.session_state.get(cle, valeur)
 st.session_state.setdefault("enregistre", copie(etat()))
@@ -134,48 +164,70 @@ def changer_duree():
 
 st.title("Mon futur chez-moi")
 barre_haut = st.container()
-o_moi, o_budget, o_carte, o_biens, o_louer, o_etapes = st.tabs(
-    ["Moi", "Budget", "Carte", "Biens", "Louer ?", "Étapes"], key="onglet", on_change="rerun")
+bandeau = st.container()
+o_capacite, o_moi, o_carte, o_biens, o_louer, o_etapes = st.tabs(
+    ["Capacité", "Moi", "Carte", "Biens", "Louer ?", "Étapes"], key="onglet", on_change="rerun")
 
 # ---------------------------------------------------------------- Moi
 with o_moi:
     st.caption("Tous les chiffres affichés au départ sont des exemples. Remplace-les par les tiens.")
     a_deux = st.segmented_control("J'achète", ["Seul", "À deux"], key="achat", required=True, on_change=changer_achat) == "À deux"
-    st.subheader("Mon apport le jour de l'achat")
     a, b = st.columns(2)
-    sur = a.number_input("Épargne sûre aujourd'hui (€)", 0, step=500, key="sur", help="Livret A, LDDS, LEP, PEL…")
-    bourse = b.number_input("Bourse prévue pour l'achat (€)", 0, step=500, key="bourse",
-                            help="Seulement ce que tu accepterais de vendre pour acheter.")
-    v_sur = a.number_input("Versé par mois, épargne sûre (€)", 0, step=50, key="v_sur")
-    v_bourse = b.number_input("Versé par mois, bourse (€)", 0, step=50, key="v_bourse")
-    annees = a.slider("J'achète dans (années)", 1, 8, key="annees")
-    precaution = b.number_input("Épargne de précaution à garder (€)", 0, step=500, key="precaution")
+    achat_le = a.date_input("Date d'achat prévue", min_value=date.today(), format="DD/MM/YYYY", key="date_achat")
+    mois = max(0, (achat_le.year - date.today().year) * 12 + achat_le.month - date.today().month)
+    foyer = b.number_input("Personnes dans le logement", 1, 8, key="foyer")
+
+    st.subheader("Mes revenus à ce moment-là")
+    a, b = st.columns(2)
+    salaire = a.number_input("Salaire net par mois, 13e mois lissé (€)", 0, step=50, key="revenus", help="Avant impôt.")
+    primes = b.number_input("Primes nettes par an (€)", 0, step=100, key="primes", help="Hors 13e mois et intéressement.")
+    part_primes = a.segmented_control("Part des primes que la banque retient", ["0 %", "50 %", "100 %"], key="part_primes",
+                                      required=True, help="Au cas par cas, selon leur régularité. 0 % est le plus prudent.")
+    credits = b.number_input("Mes crédits en cours, par mois (€)", 0, step=20, key="credits")
+    debut_cdi = a.date_input("Début ou reprise de mon CDI", format="DD/MM/YYYY", key="debut_cdi")
+    anciennete = b.number_input("Ancienneté reconnue à cette date (années)", 0, 40, key="anciennete")
+    rfr = a.number_input("Mon revenu fiscal de référence (€)", 0, step=500, key="rfr",
+                         help=f"Celui de {achat_le.year - 2} pour un achat en {achat_le.year}. Il sert pour le PTZ.")
+    revenus = salaire + primes / 12 * int(part_primes.split()[0]) / 100
+
+    st.subheader("Mon épargne")
+    st.caption("Coche ce que tu accepterais d'utiliser pour acheter. Le reste est ta réserve.")
+    pea_5_ans = (achat_le.year - 5, achat_le.month, achat_le.day) >= (
+        st.session_state.pea_ouvert.year, st.session_state.pea_ouvert.month, st.session_state.pea_ouvert.day)
+    comptes = []
+    for cle, nom, impot, aide in COMPTES:
+        val, ok = st.session_state[f"{cle}_val"], st.session_state[f"{cle}_ok"]
+        with st.expander(f"{nom} : {euros(val)}{', utilisé' if ok and val else ', gardé' if val else ''}"):
+            a, b = st.columns(2)
+            val = a.number_input("Valeur aujourd'hui (€)", 0, step=100, key=f"{cle}_val", help=aide or None)
+            verse = b.number_input("Dont versé (€)", 0, step=100, key=f"{cle}_verse",
+                                   help="Sert à calculer les gains, donc l'impôt.") if cle != "livret" else 0
+            par_mois = (b if cle == "livret" else a).number_input("Ajouté chaque mois (€)", 0, step=10, key=f"{cle}_mois")
+            if cle == "pea":
+                b.date_input("Ouvert le", min_value=date(1992, 1, 1), format="DD/MM/YYYY", key="pea_ouvert")
+                impot = R.IMPOT_PEA if pea_5_ans else R.IMPOT_PLEIN
+            ok = st.checkbox("Utilisable pour acheter", key=f"{cle}_ok")
+        comptes.append(dict(cle=cle, nom=nom, val=val, verse=verse, mois=par_mois, impot=impot, ok=ok))
     with st.expander("Rendements supposés"):
         a, b = st.columns(2)
-        r_sur = a.number_input("Épargne sûre (% par an)", 0.0, 10.0, step=0.1, key="r_sur")
-        r_bourse = b.number_input("Bourse (% par an)", 0.0, 15.0, step=0.5, key="r_bourse")
-        chute = st.slider("Chute de la bourse juste avant l'achat (%)", 0, 60, step=5, key="chute")
+        r_sur = a.number_input("Livrets (% par an)", 0.0, 10.0, step=0.1, key="r_sur")
+        r_bourse = b.number_input("PEA et compte-titres (% par an)", 0.0, 15.0, step=0.5, key="r_bourse")
+        chute = st.slider("Chute de la bourse juste avant l'achat (%)", 0, 50, step=5, key="chute",
+                          help="La crypto perd le double. Crypto et épargne salariale sont supposées stables avant la chute.")
+    for c in comptes:
+        rendement = {"livret": r_sur, "pea": r_bourse, "cto": r_bourse}.get(c["cle"], 0)
+        baisse = {"livret": 0, "crypto": 2}.get(c["cle"], 1) * chute / 100
+        fin, verse = C.projeter(c["val"], c["mois"], rendement, mois), c["verse"] + c["mois"] * mois
+        c["normal"] = C.net_impot(fin, verse, c["impot"])
+        c["prudent"] = C.net_impot(fin * (1 - baisse), verse, c["impot"])
+    tableau([f"Net d'impôt au {achat_le:%m/%Y}", "Si tout va bien", f"Bourse à −{chute} %"],
+            [[c["nom"] + ("" if c["ok"] else " (gardé)"), euros(c["normal"]), euros(c["prudent"])] for c in comptes if c["normal"]]
+            + [["<b>Utilisable pour acheter</b>"] + [f"<b>{euros(sum(c[k] for c in comptes if c['ok']))}</b>"
+                                                    for k in ("normal", "prudent")]])
+    choix = st.segmented_control("Estimation à retenir", ["Prudent", "Si tout va bien"], key="choix", required=True)
+    cas = "prudent" if choix == "Prudent" else "normal"
+    epargne, dispo = sum(c[cas] for c in comptes), sum(c[cas] for c in comptes if c["ok"])
 
-    suite = C.projeter_apport(sur, bourse, v_sur, v_bourse, r_sur, r_bourse, annees * 12)
-    fin_sur, fin_bourse = suite[-1]
-    normal = max(0.0, fin_sur + fin_bourse - precaution)
-    prudent = max(0.0, fin_sur + fin_bourse * (1 - chute / 100) - precaution)
-    st.markdown("")
-    a, b = st.columns(2)
-    with a:
-        chiffre("Apport si tout va bien", euros(normal), f"dans {annees} an{'s' if annees > 1 else ''}, précaution déduite")
-    with b:
-        chiffre(f"Apport si la bourse perd {chute} %", euros(prudent), f"soit {euros(normal - prudent)} de moins")
-    choix = st.radio("Apport utilisé dans la suite", ["Prudent", "Si tout va bien"], horizontal=True, key="choix")
-    apport = prudent if choix == "Prudent" else normal
-
-    st.subheader("Ma situation à ce moment-là")
-    a, b = st.columns(2)
-    revenus = a.number_input("Mes revenus nets par mois, avant impôt (€)", 0, step=50, key="revenus")
-    credits = b.number_input("Mes autres crédits par mois (€)", 0, step=20, key="credits")
-    rfr = a.number_input("Mon revenu fiscal de référence (€)", 0, step=500, key="rfr",
-                         help="Celui d'il y a deux ans, sur l'avis d'impôt. Il sert pour le PTZ.")
-    foyer = b.number_input("Personnes dans le logement", 1, 8, key="foyer")
     if a_deux:
         st.subheader("L'autre personne")
         a, b = st.columns(2)
@@ -192,32 +244,93 @@ with o_moi:
     taux = b.number_input("Taux (%)", 0.0, 12.0, step=0.05, key="taux", help="Moyenne de décembre 2026, hors assurance.")
     assurance = c.number_input("Assurance (%)", 0.0, 1.0, step=0.01, key="assurance", help="Par an, sur le montant emprunté.")
 
-profil_seul = dict(revenus=revenus, credits=credits, rfr=rfr, foyer=foyer, primo=primo, moins_35=moins_35,
-                   apport=apport, taux=taux, duree=duree, assurance=assurance)
-profil = profil_seul
-if a_deux:
-    apport += apport2
-    revenus, credits = revenus + revenus2, credits + credits2
-    profil = dict(profil_seul, revenus=revenus, credits=credits, rfr=rfr + rfr2, apport=apport)
-budget = C.prix_max(profil)
+# ---------------------------------------------------------------- Capacité : le fil rouge
+def avec_apport(p: dict, mode: str, disponible: float) -> dict:
+    """Le profil avec l'apport correspondant au choix."""
+    frais = C.frais_achat(C.prix_max(dict(p, apport=0))["emprunt"])
+    return dict(p, apport={"Aucun": 0.0, "Les frais": min(frais, disponible)}.get(mode, disponible))
 
-# ---------------------------------------------------------------- Budget
-with o_budget:
-    m = budget
-    chiffre("Nous pouvons viser jusqu'à" if a_deux else "Je peux viser jusqu'à", euros(m["prix"]),
-            f"dans l'ancien sans travaux, avec {euros(apport)} d'apport et {euros(m['mensualite'])} par mois sur {duree} ans")
+
+profil_seul = dict(revenus=revenus, credits=credits, rfr=rfr, foyer=foyer, primo=primo, moins_35=moins_35,
+                   taux=taux, duree=duree, assurance=assurance)
+profil = profil_seul
+dispo_seul = dispo
+if a_deux:
+    epargne, dispo = epargne + apport2, dispo + apport2
+    revenus, credits = revenus + revenus2, credits + credits2
+    profil = dict(profil_seul, revenus=revenus, credits=credits, rfr=rfr + rfr2)
+profil = avec_apport(profil, st.session_state.mode_apport, dispo)
+budget = C.prix_max(profil)
+reste = revenus - credits - budget["mensualite"]
+
+with bandeau:
+    st.markdown('<div class="bandeau">' + "".join(
+        f'<div><span>{nom}</span><b>{valeur}</b></div>' for nom, valeur in
+        [("Prêt possible", environ(budget["emprunt"])), ("Bien jusqu'à", environ(budget["prix"])),
+         ("Par mois", euros(budget["mensualite"]))]) + "</div>", unsafe_allow_html=True)
+
+with o_capacite:
+    chiffre("La banque peut nous prêter environ" if a_deux else "La banque peut me prêter environ", environ(budget["emprunt"]),
+            f"sur {duree} ans à {taux:.2f} %, soit {euros(budget['mensualite'])} par mois assurance comprise".replace(".", ","))
     if a_deux:
-        st.markdown(f"Seul, je pourrais viser **{euros(C.prix_max(profil_seul)['prix'])}**.")
-    reste = revenus - credits - m["mensualite"]
-    st.markdown(f"À ce prix, il reste **{euros(reste)}** par mois pour tout le reste, avant l'impôt, la taxe foncière "
-                "et les charges. C'est le maximum de la banque, pas forcément un budget confortable.")
+        seul = C.prix_max(avec_apport(profil_seul, st.session_state.mode_apport, dispo_seul))
+        st.markdown(f"Seul, ce serait **{environ(seul['emprunt'])}** de prêt.")
+    st.markdown(f"Il reste **{euros(reste)}** par mois pour vivre, avant l'impôt, la taxe foncière et les charges.")
+
+    st.subheader("Avec ou sans apport")
+    mode = st.segmented_control("Apport", MODES_APPORT, key="mode_apport", required=True, label_visibility="collapsed")
+    lignes = []
+    for nom in MODES_APPORT:
+        p = avec_apport(profil, nom, dispo)
+        gras = ("<b>", "</b>") if nom == mode else ("", "")
+        lignes.append([gras[0] + str(x) + gras[1] for x in (nom, euros(p["apport"]), environ(C.prix_max(p)["prix"]),
+                                                            euros(epargne - p["apport"]))])
+    tableau(["Choix", "Apport", "Bien jusqu'à", "Épargne gardée"], lignes)
+    st.caption("Pour un bien ancien sans travaux, frais de notaire et de prêt compris. Ton choix sert dans toute l'application.")
+
+    st.subheader("Ce que la banque verra")
+    paies = (achat_le.year - debut_cdi.year) * 12 + achat_le.month - debut_cdi.month
+    frais = C.frais_achat(budget["emprunt"])
+    garde = epargne - profil["apport"]
+    ans = f"{anciennete} an{'s' if anciennete > 1 else ''}"
+    adultes = 2 if a_deux else 1
+    points = [
+        ("ok" if paies >= 3 and anciennete >= 1 else "moyen" if paies >= 3 else "non", "CDI",
+         f"{paies} fiches de paie avant l'achat, {ans} d'ancienneté au départ" if paies >= 3
+         else "Moins de 3 fiches de paie au nouveau salaire : décale l'achat"),
+        ("ok" if not credits else "moyen", "Crédits en cours",
+         "Aucun" if not credits else f"{euros(credits)} par mois, soit {euros(C.prix_max(dict(profil, credits=0))['emprunt'] - budget['emprunt'])} de prêt en moins"),
+        ("ok" if reste >= 1_000 * adultes else "moyen" if reste >= 800 * adultes else "non", "Reste pour vivre",
+         f"{euros(reste)}, les banques demandent souvent 800 à 1 000 € par adulte"),
+        ("ok" if profil["apport"] >= frais * 0.98 else "moyen", "Apport",
+         "Il couvre les frais" if profil["apport"] >= frais * 0.98 else "Prêt sans apport : accordé au cas par cas" if not profil["apport"]
+         else f"Il manque {euros(frais - profil['apport'])} pour couvrir les frais"),
+        ("ok" if garde >= 6 * budget["mensualite"] else "moyen" if garde >= 3 * budget["mensualite"] else "non", "Épargne après l'achat",
+         f"{euros(garde)}, soit {garde / budget['mensualite'] if budget['mensualite'] else 0:.0f} mensualités"),
+    ]
+    signes = {"ok": (VERT, "✓"), "moyen": (AMBRE, "≈"), "non": (ROUGE, "✕")}
+    st.markdown("".join(f'<div class="point"><span style="color:{signes[e][0]}">{signes[e][1]}</span><div><b>{nom}</b><br>{texte}</div></div>'
+                        for e, nom, texte in points), unsafe_allow_html=True)
+    if any(c["cle"] == "pea" and c["ok"] and c["val"] for c in comptes) and not pea_5_ans:
+        st.warning("Ton PEA aura moins de 5 ans le jour de l'achat : un retrait le fermerait, avec 31,4 % d'impôt sur les gains.")
+
+    if primes:
+        st.subheader("Si la banque compte mes primes")
+        base = revenus - primes / 12 * int(part_primes.split()[0]) / 100
+        cas_primes = [(part, C.prix_max(dict(profil, revenus=base + primes / 12 * part / 100))) for part in (0, 50, 100)]
+        tableau(["Part retenue", "Prêt", "Bien jusqu'à"], [[f"{part} %", environ(x["emprunt"]), environ(x["prix"])] for part, x in cas_primes])
+
     st.subheader("Si le taux ou la durée change")
-    tx = [taux - 0.5, taux, taux + 0.5, taux + 1]
     tableau(["Taux"] + [f"{d} ans" for d in (15, 20, 25)],
-            [[f"{t:.2f} %".replace(".", ",")] + [euros(C.prix_max(profil, max(t, 0), d)["prix"]) for d in (15, 20, 25)]
-             for t in tx])
-    st.caption("Prix maximal du bien, frais de notaire déjà comptés. Règle des banques : 35 % des revenus au plus, "
-               "assurance comprise, sur 25 ans au plus.")
+            [[f"{t:.2f} %".replace(".", ",")] + [environ(C.prix_max(profil, max(t, 0), d)["prix"]) for d in (15, 20, 25)]
+             for t in (taux - 0.5, taux, taux + 0.5, taux + 1)])
+    st.caption("Prix maximal du bien. Règle des banques : 35 % des revenus au plus, assurance comprise, sur 25 ans au plus.")
+
+    st.subheader("Mettre plus d'apport ou rester investi")
+    st.markdown(f"Rester investi devient gagnant à partir de **{C.rendement_equilibre(profil):.1f}\u00a0% par an**.".replace(".", ",", 1))
+    tableau(["Rendement de la bourse", f"Gain ou perte en {duree} ans"],
+            [[f"{x} %", euros(C.rester_investi(10_000, profil, x))] for x in (3, 4, 5, 6, 7)])
+    st.caption("Pour 10 000 € laissés dans un PEA plutôt que mis en apport, après prélèvements sociaux.")
 
 # ---------------------------------------------------------------- Carte
 def carte(autour: list, prix: dict, vendues, epingles: list) -> None:
@@ -376,9 +489,16 @@ with o_biens:
                 ecart = vu["prix"] / vu["surface"] / secteur - 1
                 st.markdown(f"**{abs(ecart) * 100:.0f}\u00a0% {'au-dessus' if ecart > 0 else 'en dessous'}** du prix médian à "
                             f"{vu['commune']}\u00a0: {euros(vu['prix'] / vu['surface'])} contre {euros(secteur)} par m² "
-                            f"({combien} ventes {"d'appartements" if genre == 'Appartement' else 'de maisons'}).")
+                            f"({combien} ventes, {genre.lower()}s).")
         if vu.get("lien", "").startswith(("https://", "http://")):
             st.link_button("Ouvrir l'annonce", vu["lien"], icon=":material/open_in_new:")
+        marge = budget["mensualite"] - f["mensualite"]
+        if marge >= 0:
+            st.markdown(f"**Dans ma capacité** : il reste {euros(marge)} de marge sur la mensualité.")
+        else:
+            st.markdown(f"**Au-dessus de ma capacité** : la mensualité dépasse de {euros(-marge)}. "
+                        f"Il faudrait environ {euros(-marge / budget['mensualite'] * budget['emprunt'])} de moins à emprunter."
+                        if budget["mensualite"] else "**Au-dessus de ma capacité.**")
         p = f["ptz"]
         if p["montant"]:
             debut = f"sans rien rembourser pendant {p['differe']} ans" if p["differe"] else "remboursé dès le début"

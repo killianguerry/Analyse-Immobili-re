@@ -6,6 +6,10 @@ Vérifié le 30 décembre 2026.
 EFFORT_MAX = 0.35            # mensualités, assurance comprise / revenus nets avant impôt
 DUREE_MAX = 25
 
+# --- Impôt sur les gains (part des gains, taux 2026) ---
+IMPOT_PEA = 0.186            # prélèvements sociaux seuls : PEA de plus de 5 ans, épargne salariale
+IMPOT_PLEIN = 0.314          # compte-titres, crypto, PEA de moins de 5 ans
+
 # --- Taux moyens de décembre 2026, hors assurance (valeurs de départ, modifiables dans l'appli) ---
 TAUX_MOYENS = {15: 3.60, 20: 3.80, 25: 3.90}
 

@@ -1,7 +1,7 @@
 # Mon futur chez-moi
 
-Application Streamlit pour préparer l'achat de ma résidence principale : apport, budget, comparaison de biens,
-acheter ou louer, étapes.
+Application Streamlit pour préparer l'achat de ma résidence principale. Le fil rouge est la capacité d'emprunt :
+elle s'affiche en haut de chaque onglet et sert à juger les communes et les biens.
 
 - `app.py` : l'affichage
 - `calculs.py` : les calculs (prêt, notaire, PTZ, acheter ou louer)

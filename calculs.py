@@ -91,15 +91,43 @@ def prix_max(profil: dict, taux: float | None = None, duree: int | None = None) 
     return {"prix": bas, "emprunt": emprunt, "mensualite": dispo}
 
 
-def projeter_apport(sur: float, bourse: float, vers_sur: float, vers_bourse: float,
-                    rdt_sur: float, rdt_bourse: float, mois: int) -> list[tuple[float, float]]:
-    """[(épargne sûre, épargne en bourse)] mois par mois."""
-    a, b = (1 + rdt_sur / 100) ** (1 / 12), (1 + rdt_bourse / 100) ** (1 / 12)
-    suite = [(sur, bourse)]
+def frais_achat(prix: float) -> float:
+    """Notaire, garantie et dossier pour un bien ancien payé `prix` avec un prêt du même montant."""
+    return frais_notaire(prix, False) + prix * R.GARANTIE + R.FRAIS_DOSSIER
+
+
+def projeter(valeur: float, par_mois: float, rendement: float, mois: int) -> float:
+    """Valeur d'un compte dans `mois` mois. rendement en % par an."""
+    g = (1 + rendement / 100) ** (1 / 12)
     for _ in range(mois):
-        sur, bourse = sur * a + vers_sur, bourse * b + vers_bourse
-        suite.append((sur, bourse))
-    return suite
+        valeur = valeur * g + par_mois
+    return valeur
+
+
+def net_impot(valeur: float, verse: float, impot: float) -> float:
+    """Ce qui reste après l'impôt sur les gains."""
+    return valeur - impot * max(0.0, valeur - verse)
+
+
+def rester_investi(montant: float, profil: dict, rendement: float) -> float:
+    """Gain (ou perte) à la fin du prêt si `montant` reste en bourse au lieu de servir d'apport.
+
+    En apport, il aurait réduit la mensualité : on compare avec cette économie placée chaque mois au même rendement.
+    """
+    emprunt, n = montant / (1 - R.GARANTIE), profil["duree"] * 12
+    economie = mensualite(emprunt, profil["taux"], profil["duree"]) + emprunt * profil["assurance"] / 1200
+    garde = net_impot(projeter(montant, 0, rendement, n), montant, R.IMPOT_PEA)
+    apport = net_impot(projeter(0, economie, rendement, n), economie * n, R.IMPOT_PEA)
+    return garde - apport
+
+
+def rendement_equilibre(profil: dict) -> float:
+    """Rendement annuel (%) à partir duquel rester investi rapporte plus que mettre l'argent en apport."""
+    bas, haut = 0.0, 30.0
+    for _ in range(40):
+        milieu = (bas + haut) / 2
+        bas, haut = (bas, milieu) if rester_investi(10_000, profil, milieu) > 0 else (milieu, haut)
+    return haut
 
 
 def acheter_ou_louer(bien: dict, profil: dict, h: dict, annees: int = 25) -> list[dict]:
