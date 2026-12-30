@@ -61,6 +61,11 @@ def enregistrer(projet: dict, sha: str | None) -> tuple[str | None, str]:
     if sha:
         corps["sha"] = sha
     try:
+        depot = requests.get(URL, headers=entetes, timeout=10)
+        depot.raise_for_status()
+        if not depot.json().get("private"):
+            return None, ("Rien n'a été enregistré : ton dépôt GitHub est public, tout le monde verrait tes chiffres. "
+                          "Repasse-le en privé (GitHub → Settings → General → Change visibility), puis réessaie.")
         if not sha:
             _creer_branche(entetes)
         r = requests.put(f"{URL}/contents/projet.json", headers=entetes, json=corps, timeout=10)

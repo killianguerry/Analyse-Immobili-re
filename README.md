@@ -1,7 +1,7 @@
-# Mon futur chez-moi
+# Le Chez-moi
 
 Application Streamlit pour préparer l'achat de ma résidence principale. Le fil rouge est la capacité d'emprunt :
-elle s'affiche en haut de chaque onglet et sert à juger les communes et les biens.
+elle ouvre l'application, et sert ensuite à juger les communes et les biens. Toutes les saisies sont dans « Mes chiffres ».
 
 - `app.py` : l'affichage
 - `calculs.py` : les calculs (prêt, notaire, PTZ, acheter ou louer)
@@ -25,7 +25,7 @@ Sur Streamlit Cloud : choisir ce dépôt et `app.py`. En local : `pip install -r
    token = "github_pat_..."
    ```
 Le bouton « Enregistrer mes changements » écrit alors `projet.json` sur la branche `donnees` de ce dépôt privé.
-Le jeton ne se met jamais dans le code. L'application doit rester privée (Settings → Sharing) : elle affiche tes données.
+Le dépôt doit être privé : s'il est public, l'application refuse d'enregistrer. Le jeton ne se met jamais dans le code. L'application doit rester privée (Settings → Sharing) : elle affiche tes données.
 
 ## À savoir
 
