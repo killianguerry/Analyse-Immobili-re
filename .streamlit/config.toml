@@ -1,0 +1,9 @@
+[theme]
+base = "light"
+primaryColor = "#1F3A5F"
+backgroundColor = "#FBF8F1"
+secondaryBackgroundColor = "#F3EEE2"
+textColor = "#2B2B2B"
+borderColor = "#E6DFCF"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
+headingFont = "Newsreader:https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap"
