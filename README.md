@@ -16,16 +16,19 @@ Sur Streamlit Cloud : choisir ce dépôt et `app.py`. En local : `pip install -r
 
 ## Garder mes données (une seule fois)
 
+Le code est public, mes chiffres sont dans un dépôt privé à part : `Donn-es-perso`, fichier `chez-moi.json`.
+
 1. GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.
-2. Repository access : « Only select repositories » → Analyse-Immobili-re.
+2. Repository access : « Only select repositories » → Donn-es-perso.
    Permissions → Repository permissions → Contents : « Read and write ».
-3. Streamlit Cloud → ton appli → Settings → Secrets, colle :
+3. Streamlit Cloud → ton appli → Settings → Secrets, colle ces trois lignes avec ton jeton et un mot de passe de ton choix :
    ```
    [github]
    token = "github_pat_..."
+   mot_de_passe = "..."
    ```
-Le bouton « Enregistrer » écrit alors `projet.json` sur la branche `donnees` de ce dépôt.
-Si le dépôt est public, ce fichier l'est aussi. Le jeton ne se met jamais dans le code. Toute personne qui a l'adresse de l'application voit ces chiffres et peut les modifier, sauf si elle est privée (Settings → Sharing).
+L'application demande alors le mot de passe à l'ouverture. Tant qu'il manque l'un des deux, elle n'affiche que des exemples.
+Le jeton et le mot de passe ne se mettent jamais dans le code.
 
 ## À savoir
 

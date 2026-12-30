@@ -4,6 +4,7 @@ Trois onglets (Capacité, Chercher, Décider) et une page « Mes chiffres » pou
 Les calculs partent toujours de st.session_state : une saisie masquée garde donc sa valeur.
 """
 import json
+import time
 from datetime import date
 from html import escape
 
@@ -220,6 +221,18 @@ def etat() -> dict:
 def copie(x):
     return json.loads(json.dumps(x))
 
+
+if S.possible() and not st.session_state.get("ouvert"):
+    html('<div class="serif marque">Le Chez-moi</div>')
+    with st.form("entree", border=False):
+        essai = st.text_input("Mot de passe", type="password")
+        if st.form_submit_button("Ouvrir", type="primary"):
+            if S.mot_de_passe_juste(essai):
+                st.session_state.ouvert = True
+                st.rerun()
+            time.sleep(1)                    # ralentit ceux qui essaieraient plein de mots de passe
+            st.error("Ce n'est pas le bon mot de passe.")
+    st.stop()
 
 if "biens" not in st.session_state:
     projet, st.session_state.sha, st.session_state.erreur = S.charger()
@@ -712,4 +725,4 @@ if E.erreur:
 
 st.divider()
 st.caption("Estimations pour préparer le projet, pas une offre de prêt. Barèmes vérifiés le 30 décembre 2026."
-           + ("" if S.possible() else " Tes changements ne sont pas enregistrés : il manque le jeton GitHub (voir le README)."))
+           + ("" if S.possible() else f" Chiffres d'exemple, rien n'est enregistré : il manque {S.ce_qui_manque()} (voir le README)."))
