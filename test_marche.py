@@ -27,4 +27,8 @@ for texte in ("CODGEO;LIBGEO;DEP;Zonage\n01004;Ambérieu;01;B1\n75056;Paris;75;A
     assert z["01004"] == "B1" and z["75056"] == z["2A004"] == "A bis / A", z
 assert M.liens_annonces("L'Houmeau", "17137", "Maison", 182_345)[0][1].endswith("/l-houmeau-17137/maison?prix-max=182000")
 assert round(M.distance_km(2.35, 48.85, 4.85, 45.75)) in range(385, 400)
+carre = {"type": "Polygon", "coordinates": [[[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]], [[1, 1], [2, 1], [2, 2], [1, 2], [1, 1]]]}
+assert M.dans(carre, 3, 3) and not M.dans(carre, 5, 3) and not M.dans(carre, 1.5, 1.5)          # dedans, dehors, trou
+assert M.dans({"type": "MultiPolygon", "coordinates": [carre["coordinates"]]}, 3, 3)
+assert M.paliers(5) == [5] and M.paliers(20) == [5, 10, 15, 20] and M.paliers(45) == [10, 20, 30, 40, 45]
 print("Lecture du marché : tout est bon.")

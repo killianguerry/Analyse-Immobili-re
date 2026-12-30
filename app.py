@@ -7,6 +7,7 @@ import json
 import time
 from datetime import date
 from html import escape
+from math import log2
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -29,7 +30,7 @@ DEFAUTS = dict(
     crypto_val=0, crypto_verse=0, crypto_mois=0, crypto_ok=False, salariale_val=3_000, salariale_verse=2_500,
     salariale_mois=0, salariale_ok=True, r_sur=1.5, r_bourse=6.0, chute=30, choix="Prudent", mode_apport="Les frais",
     revenus2=2_200, credits2=0, rfr2=22_000, apport2=10_000, duree=25, taux=R.TAUX_MOYENS[25], assurance=0.15,
-    ville="La Rochelle", rayon=10, type_carte="Appartement", pieces="Toutes", loyer=750, placement=5.0, hausse_prix=1.5,
+    ville="La Rochelle", minutes=20, mode_trajet="En voiture", type_carte="Appartement", pieces="Toutes", loyer=750, placement=5.0, hausse_prix=1.5,
     hausse_loyer=1.5, inflation=2.0, entretien=0.7, frais_vente=5.0, travaux_recup=70, etapes=[])
 # (clé, nom, impôt sur les gains, aide). L'impôt du PEA dépend de son âge le jour de l'achat.
 COMPTES = [("livret", "Livrets", 0, "Livret A, LDDS, LEP, PEL…"),
@@ -167,8 +168,12 @@ def courbes(x: list, series: list, titre_x: str) -> None:
     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
 
-def carte(autour: list, prix: dict, vendues, epingles: list) -> None:
-    """Communes colorées selon le prix médian au m², ventes une par une si `vendues`, annonces en orange."""
+def trajet(c: dict) -> str:
+    return f"≤\u00a0{c['minutes']}\u00a0min"
+
+
+def carte(autour: list, prix: dict, vendues, epingles: list, lieu: dict, zone: dict) -> None:
+    """Communes colorées selon le prix médian au m², ventes une par une si `vendues`, annonces en orange. Le trait entoure la zone de trajet."""
     connus = [p for p, _ in prix.values() if p]
     bornes = dict(cmin=min(connus), cmax=max(connus)) if connus else {}
     barre_prix = dict(title=dict(text="€ / m²", side="top"), orientation="h", x=0.5, y=0, yanchor="top", thickness=8, len=0.8, outlinewidth=0,
@@ -182,7 +187,7 @@ def carte(autour: list, prix: dict, vendues, epingles: list) -> None:
                               zmin=bornes.get("cmin"), zmax=bornes.get("cmax"), colorscale=BLEUS, colorbar=barre_prix,
                               marker=dict(opacity=0.72, line=dict(color="#FFFFFF", width=1.5)),
                               text=[f"<b>{escape(c['nom'])}</b><br>{euros(prix[c['code']][0])} / m²<br>{prix[c['code']][1]} ventes<br>"
-                                    f"Mon budget : {budget['prix'] / prix[c['code']][0]:.0f} m²" for c in c_ok],
+                                    f"Mon budget : {budget['prix'] / prix[c['code']][0]:.0f} m²<br>{trajet(c)}" for c in c_ok],
                               hovertemplate="%{text}<extra></extra>")
     else:
         bas, haut = vendues["prix_m2"].quantile([0.05, 0.95]) if len(vendues) else (0, 1)
@@ -192,6 +197,10 @@ def carte(autour: list, prix: dict, vendues, epingles: list) -> None:
                            text=[f"<b>{escape(v.adresse)}</b><br>{euros(v.prix_m2)} / m²<br>{euros(v.prix)}, {v.surface:.0f} m²<br>"
                                  f"vendu en {v.date:%m/%Y}" for v in vendues.itertuples()],
                            hovertemplate="%{text}<extra></extra>")
+    for anneau in M.anneaux(zone):
+        fig.add_scattermap(lon=[q[0] for q in anneau], lat=[q[1] for q in anneau], mode="lines", line=dict(color=OR, width=2), hoverinfo="skip")
+    fig.add_scattermap(lon=[lieu["lon"]], lat=[lieu["lat"]], mode="markers", marker=dict(size=11, color=ENCRE), text=[escape(lieu["adresse"])],
+                       hovertemplate="%{text}<extra></extra>")
     if epingles:
         lon, lat = [b["lon"] for b in epingles], [b["lat"] for b in epingles]
         fig.add_scattermap(lon=lon, lat=lat, mode="markers", marker=dict(size=21, color="#FFFFFF"), hoverinfo="skip")
@@ -199,11 +208,11 @@ def carte(autour: list, prix: dict, vendues, epingles: list) -> None:
                            text=[f"<b>{escape(b['nom'])}</b><br>{euros(b['prix'])}, {b['surface']} m²<br>"
                                  f"{euros(b['prix'] / b['surface'])} / m²" for b in epingles],
                            hovertemplate="%{text}<extra></extra>")
-    x, y = autour[0]["centre"]["coordinates"]
-    zoom = 12 if vendues is not None else 9.9 - max(0, (max(c["km"] for c in autour) - 8) / 12)
+    portee = max(M.distance_km(lieu["lon"], lieu["lat"], *q) for anneau in M.anneaux(zone) for q in anneau)
+    zoom = min(13, max(7, 9.5 - log2(max(portee, 0.5) / 11)))
     fig.update_layout(height=430, margin=dict(l=0, r=0, t=0, b=44), paper_bgcolor=PAPIER, showlegend=False, separators=", ",
                       font=dict(family="Inter, sans-serif", color=ENCRE, size=12),
-                      map=dict(style=FOND_CARTE, center=dict(lon=x, lat=y), zoom=zoom))
+                      map=dict(style=FOND_CARTE, center=dict(lon=lieu["lon"], lat=lieu["lat"]), zoom=zoom))
     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False, "scrollZoom": True})
 
 
@@ -503,39 +512,38 @@ def rappel() -> None:
 def le_marche() -> None:
     section("I", "Le marché")
     a, b = st.columns(2)
-    ville = a.text_input("Ville", key="ville")
+    depart = a.text_input("Près de (ville ou adresse)", key="ville", help="Par exemple l'adresse de ton travail.").strip()
     b.segmented_control("Type", ["Appartement", "Maison"], key="type_carte", required=True)
     with st.expander("Affiner"):
-        st.slider("Autour (km)", 0, 30, step=5, key="rayon")
+        st.slider("Minutes de trajet", 5, 60, step=5, key="minutes")
+        st.segmented_control("Trajet", list(M.MODES), key="mode_trajet", required=True, label_visibility="collapsed")
         st.selectbox("Pièces", ["Toutes", "1", "2", "3", "4", "5 et plus"], key="pieces")
         detail = st.toggle("Voir chaque vente", key="chaque_vente")
-    villes = M.chercher_ville(ville.strip()) if ville.strip() else []
-    ici = villes[0] if villes else None
-    if len(villes) > 1:
-        ici = st.selectbox("Commune", villes, key="commune",
-                           format_func=lambda v: f"{v['nom']} ({v['codesPostaux'][0] if v.get('codesPostaux') else v['code']})")
-    if not ici:
-        st.markdown("Ville introuvable. Vérifie l'orthographe.")
+    lieu = M.placer(depart) if len(depart) > 2 else None
+    if not lieu:
+        st.markdown("Lieu introuvable. Essaie avec la rue, la ville ou le code postal.")
         return
-    if M.departement(ici["code"]) in M.SANS_VENTES:
+    if M.departement(lieu["code"]) in M.SANS_VENTES:
         st.markdown("L'Alsace, la Moselle et Mayotte ne publient pas leurs ventes : pas de prix au m² ici.")
         return
-    with st.spinner("Lecture des ventes réelles…"):
-        autour = M.communes_autour(ici["code"], *ici["centre"]["coordinates"], max(E.rayon, 1))
+    with st.spinner("Calcul des trajets et lecture des ventes réelles…"):
+        autour, trouvees, zone_trajet = M.communes_accessibles(lieu["code"], lieu["lon"], lieu["lat"], E.minutes, E.mode_trajet)
         vendu = M.ventes_de([c["code"] for c in autour])
+    st.caption(f"À {E.minutes} min {E.mode_trajet.lower()} de {lieu['adresse']}{', sans les bouchons' if E.mode_trajet == 'En voiture' else ''}."
+               + (f" {trouvees} communes trouvées, voici les {len(autour)} plus proches." if trouvees > len(autour) else ""))
     prix = {c["code"]: M.mediane(vendu[c["code"]], E.type_carte, E.pieces) for c in autour}
     carte(autour, prix, pd.concat([M.filtrer(v, E.type_carte, E.pieces) for v in vendu.values()]) if detail else None,
-          [b for b in E.biens if b.get("lon") is not None])
+          [b for b in E.biens if b.get("lon") is not None], lieu, zone_trajet)
     dates = pd.concat([v["date"] for v in vendu.values()])
     if len(dates):
         st.caption(f"Ventes signées chez le notaire, de {dates.min():%m/%Y} à {dates.max():%m/%Y}. En orange : tes annonces.")
-    lignes = [[escape(c["nom"]), euros(prix[c["code"]][0]), f"{budget['prix'] / prix[c['code']][0]:.0f} m²"]
+    lignes = [[escape(c["nom"]), trajet(c), euros(prix[c["code"]][0]), f"{budget['prix'] / prix[c['code']][0]:.0f} m²"]
               for c in sorted((c for c in autour if prix[c["code"]][0]), key=lambda c: prix[c["code"]][0])]
     if lignes:
-        tableau(["Commune", "Prix au m²", "Avec mon budget"], lignes[:4])
+        tableau(["Commune", "Trajet", "Prix au m²", "Mon budget"], lignes[:4])
         if len(lignes) > 4:
             with st.expander(f"Les {len(lignes) - 4} autres communes"):
-                tableau(["Commune", "Prix au m²", "Avec mon budget"], lignes[4:])
+                tableau(["Commune", "Trajet", "Prix au m²", "Mon budget"], lignes[4:])
     cible = st.selectbox("Voir les annonces en ligne à", autour, format_func=lambda c: c["nom"], key="commune_annonces")
     zone = M.zone_de(cible["code"])
     for col, (site, lien) in zip(st.columns(2), M.liens_annonces(cible["nom"], (cible.get("codesPostaux") or [""])[0],

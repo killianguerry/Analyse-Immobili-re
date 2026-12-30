@@ -5,7 +5,7 @@ elle ouvre l'application, et sert ensuite à juger les communes et les biens. To
 
 - `app.py` : l'affichage
 - `calculs.py` : les calculs (prêt, notaire, PTZ, acheter ou louer)
-- `marche.py` : prix au m² (ventes réelles DVF), communes, zones PTZ, adresses, liens vers les annonces
+- `marche.py` : prix au m² (ventes réelles DVF), communes accessibles selon le temps de trajet, zones PTZ, adresses, liens vers les annonces
 - `sauvegarde.py` : enregistrement du projet
 - `regles.py` : les barèmes officiels, à mettre à jour quand la loi change
 - `test_calculs.py` : vérifie les calculs (`python test_calculs.py`), `test_marche.py` : vérifie la lecture des ventes

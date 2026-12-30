@@ -3,7 +3,7 @@
 - Communes et contours : geo.api.gouv.fr
 - Ventes signées chez le notaire (DVF, 5 dernières années) : files.data.gouv.fr/geo-dvf
 - Zones du PTZ (A, B1, B2, C) : ministère du Logement, data.gouv.fr
-- Position d'une adresse : data.geopf.fr (IGN)
+- Position d'une adresse et temps de trajet : data.geopf.fr (IGN), sans clé, 5 demandes par seconde au plus
 """
 import io
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +11,7 @@ from datetime import date
 from math import asin, cos, radians, sin, sqrt
 from urllib.parse import quote
 import re
+import time
 import unicodedata
 
 import pandas as pd
@@ -21,10 +22,12 @@ GEO = "https://geo.api.gouv.fr"
 DVF = "https://files.data.gouv.fr/geo-dvf/latest/csv/{annee}/communes/{dep}/{code}.csv"
 ZONES_ABC = "https://www.data.gouv.fr/api/1/datasets/r/13f7282b-8a25-43ab-9713-8bb4e476df55"
 ADRESSES = "https://data.geopf.fr/geocodage/search"
+TRAJETS = "https://data.geopf.fr/navigation/isochrone"
+MODES = {"En voiture": "car", "À pied": "pedestrian"}
 SANS_VENTES = ("57", "67", "68", "976")          # livre foncier local : absents de DVF
 A_ARRONDISSEMENTS = {"75056", "69123", "13055"}  # Paris, Lyon, Marseille : ventes par arrondissement
 VENTES_MIN = 5                                   # en dessous, pas de prix médian affiché
-COMMUNES_MAX = 20
+COMMUNES_MAX = 40                                # au-delà, le premier chargement serait trop long
 
 
 def departement(code: str) -> str:
@@ -42,30 +45,77 @@ def _json(url: str, **params):
     return r.json()
 
 
-@st.cache_data(ttl="30d", show_spinner=False)
-def chercher_ville(nom: str) -> list[dict]:
-    return _json(f"{GEO}/communes", nom=nom, fields="nom,code,centre,codesPostaux,population", boost="population", limit=8)
+def anneaux(forme: dict) -> list:
+    """Tous les contours d'un polygone ou d'un groupe de polygones."""
+    blocs = [forme["coordinates"]] if forme["type"] == "Polygon" else forme["coordinates"]
+    return [anneau for bloc in blocs for anneau in bloc]
+
+
+def dans(forme: dict, x: float, y: float) -> bool:
+    """Le point est-il dans la forme ? (on compte les bords croisés en partant vers la droite)"""
+    dedans = False
+    for anneau in anneaux(forme):
+        for (x1, y1), (x2, y2) in zip(anneau, anneau[1:] + anneau[:1]):
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+                dedans = not dedans
+    return dedans
+
+
+def paliers(minutes: int) -> list[int]:
+    """Durées à demander pour estimer le trajet de chaque commune : 20 donne 5, 10, 15, 20."""
+    pas = 5 if minutes <= 30 else 10
+    return [*range(pas, minutes, pas), minutes]
 
 
 @st.cache_data(ttl="30d", show_spinner=False)
-def communes_autour(code: str, lon: float, lat: float, rayon: float) -> list[dict]:
-    """Communes les plus proches (même département), avec leur contour, la plus proche d'abord."""
-    toutes = _json(f"{GEO}/communes", codeDepartement=departement(code), fields="nom,code,centre,codesPostaux",
-                   type="commune-actuelle,arrondissement-municipal")
+def zone_de_trajet(lon: float, lat: float, minutes: int, mode: str) -> dict:
+    """Forme de tous les lieux d'où l'on rejoint ce point en `minutes`, sans les bouchons."""
+    for essai in range(3):
+        r = requests.get(TRAJETS, timeout=30, params=dict(
+            resource="bdtopo-valhalla", point=f"{lon:.5f},{lat:.5f}", costType="time", costValue=minutes, timeUnit="minute",
+            profile=MODES[mode], direction="arrival", geometryFormat="geojson"))
+        if r.status_code != 429:
+            break
+        time.sleep(1 + essai)
+    r.raise_for_status()
+    return r.json()["geometry"]
+
+
+@st.cache_data(ttl="30d", show_spinner=False)
+def communes_accessibles(code: str, lon: float, lat: float, minutes: int, mode: str) -> tuple[list[dict], int, dict]:
+    """(communes avec leur contour et leur temps de trajet, nombre total trouvé, forme de la zone).
+
+    Le trajet est mesuré depuis la mairie de chaque commune. La commune du point de départ est toujours gardée.
+    """
+    durees = paliers(minutes)
+    with ThreadPoolExecutor(2) as ex:                # doucement : 5 demandes par seconde au plus
+        zones_t = list(ex.map(lambda m: zone_de_trajet(lon, lat, m, mode), durees))
+    # Départements touchés : on en teste quelques points au bord de la zone
+    bord = max(anneaux(zones_t[-1]), key=len)
+    points = bord[::max(1, len(bord) // 12)]
+    with ThreadPoolExecutor(6) as ex:
+        voisins = ex.map(lambda q: _json(f"{GEO}/communes", lon=q[0], lat=q[1], fields="codeDepartement"), points)
+        deps = {departement(code)} | {c["codeDepartement"] for v in voisins for c in v if c.get("codeDepartement")}
+        listes = ex.map(lambda d: _json(f"{GEO}/communes", codeDepartement=d, fields="nom,code,centre,mairie,codesPostaux",
+                                        type="commune-actuelle,arrondissement-municipal"), sorted(deps))
+        toutes = [c for liste in listes for c in liste]
     proches = []
     for c in toutes:
-        x, y = c["centre"]["coordinates"]
-        km = distance_km(lon, lat, x, y)
-        if c["code"] not in A_ARRONDISSEMENTS and (km <= rayon or c["code"] == code):
-            proches.append(dict(c, km=km))
-    proches = sorted(proches, key=lambda c: c["km"])[:COMMUNES_MAX]
+        if c["code"] in A_ARRONDISSEMENTS:
+            continue
+        x, y = (c.get("mairie") or c["centre"])["coordinates"]
+        duree = next((m for m, z in zip(durees, zones_t) if dans(z, x, y)), None)
+        if c["code"] == code or duree:
+            proches.append(dict(c, minutes=duree or durees[0], km=distance_km(lon, lat, x, y)))
+    proches.sort(key=lambda c: (c["code"] != code, c["minutes"], c["km"]))
+    gardees = proches[:COMMUNES_MAX]
 
     def contour(c):
         return _json(f"{GEO}/communes/{c['code']}", fields="contour").get("contour")
     with ThreadPoolExecutor(8) as ex:
-        for c, forme in zip(proches, ex.map(contour, proches)):
+        for c, forme in zip(gardees, ex.map(contour, gardees)):
             c["contour"] = forme
-    return proches
+    return gardees, len(proches), zones_t[-1]
 
 
 def nettoyer_ventes(brut: pd.DataFrame) -> pd.DataFrame:
@@ -106,12 +156,14 @@ def ventes(code: str) -> pd.DataFrame:
             continue
         r.raise_for_status()
         morceaux.append(pd.read_csv(io.BytesIO(r.content), dtype=str))
+        if len(morceaux) == 3:                       # assez pour couvrir 24 mois
+            break
     v = nettoyer_ventes(pd.concat(morceaux) if morceaux else pd.DataFrame())
     return v[v["date"] > v["date"].max() - pd.DateOffset(months=24)] if len(v) else v
 
 
 def ventes_de(codes: list[str]) -> dict[str, pd.DataFrame]:
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(12) as ex:
         return dict(zip(codes, ex.map(ventes, codes)))
 
 
